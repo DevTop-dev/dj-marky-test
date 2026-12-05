@@ -1,3 +1,6 @@
+> **Intro update:** the DJ controller and the hand are now a real-time 3D render (WebGL2 ray-marching shader, `public/js/gl-scene.js`) with metal knobs, rubber jog wheels, lit LEDs, soft shadows and reflections. Devices without WebGL2 fall back to the 2D scene. The resolution adapts to the device speed.
+> **Intro music:** in the admin, Website, Intro music: paste an https MP3 link or upload an MP3 (up to 12 MB) and set the second where the beat drops. Empty means the built-in groove.
+
 # dj-marky-test
 
 Test version of the DJ MARKY site with an animated opening: the camera dives onto a DJ controller, zooms into a mixer knob, a hand turns it, the filter opens and the beat drops into the site.

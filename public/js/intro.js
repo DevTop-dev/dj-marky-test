@@ -133,7 +133,7 @@
 
   /* ───────── build the overlay ───────── */
   const root = document.createElement('div'); root.id = 'intro'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'DJ MARKY intro');
-  root.innerHTML = `<div class="ig-stage" id="igStage">${scene()}</div><div class="ig-hand" id="igHand">${hand()}</div><div class="ig-vig"></div>
+  root.innerHTML = `<canvas class="ig-gl" id="igGL" hidden></canvas><div class="ig-stage" id="igStage">${scene()}</div><div class="ig-hand" id="igHand">${hand()}</div><div class="ig-vig"></div>
     <div class="ig-gate" id="igGate"><div class="ig-brand"><i></i><i></i><i></i><i></i><i></i></div><div class="ig-title">DJ MARKY</div>
       <button class="ig-enter" id="igEnter" type="button">Enter</button><button class="ig-quiet" id="igQuiet" type="button">Enter without sound</button><p class="ig-hint">Best with sound on</p></div>
     <button class="ig-skip" id="igSkip" type="button" hidden>Skip intro</button><div class="ig-flash" id="igFlash"></div>`;
@@ -153,7 +153,32 @@
     geo = { vw, vh, k, S: R / (KNOB.r * k), R, hs: R / 80, ox: (vw - 1600 * k) / 2, oy: (vh - 900 * k) / 2 };
   }
   const cam = () => $('#cam'), stage = () => $('#igStage'), handEl = () => $('#igHand'), knobEl = () => $('#knobTurn');
+  /* real-time 3D renderer (WebGL2); the SVG scene stays as the fallback */
+  let GL = null;
+  function initGL() {
+    if (GL || !window.GLScene || !active) return;
+    try { const c = $('#igGL'); c.hidden = false; GL = window.GLScene.create(c); if (!GL) c.hidden = true; else root.classList.add('gl'); } catch { GL = null; }
+  }
+  const lerp = (a, b, k) => a + (b - a) * k;
+  function frameGL(t) {
+    const z = inOut(clamp((t - T.zoomA) / (T.zoomB - T.zoomA))), K = window.GLScene.KN;
+    const tg0 = [0, .08, .02], tg1 = [K[0] + .02, K[1] + .015, K[2] + .09];
+    const d0 = [0, .54, 1.2], d1 = [-.34, .4, .36];
+    const tg = tg0.map((v, i) => lerp(v, tg1[i], z));
+    const n0 = Math.hypot(...d0), n1 = Math.hypot(...d1), dist = n0 * Math.pow(n1 / n0, z);
+    let dv = d0.map((v, i) => lerp(v / n0, d1[i] / n1, z)); const dl = Math.hypot(...dv); dv = dv.map(v => v / dl);
+    const cam = [tg[0] + dv[0] * dist, tg[1] + dv[1] * dist, tg[2] + dv[2] * dist];
+    const tp = clamp((t - T.turnA) / (T.turnB - T.turnA)), turn = inOut(tp);
+    const h = clamp((t - T.handA) / (T.handB - T.handA));
+    const lvl = clamp(.35 + .65 * tp + (t > T.drop ? .2 : 0));
+    const amp = clamp((t - T.turnA) / (T.drop - T.turnA)) * .004, sh = t < T.drop ? amp : 0;
+    GL.render({ t, fov: lerp(38, 34, z), cam: [cam[0] + (Math.random() - .5) * sh, cam[1] + (Math.random() - .5) * sh, cam[2]], target: tg,
+      knob: (-135 + 270 * turn) * Math.PI / 180, handE: t < T.handA - .05 ? 0 : outBack(h), handRot: .95 * turn, pinch: clamp(h * 1.4), level: lvl,
+      spin: t * 1.6, fade: clamp(t / T.fade), flash: 0 });
+    if (t >= T.drop) drop();
+  }
   function frame(t) {
+    if (GL) return frameGL(t);
     const g = geo, z = inOut(clamp((t - T.zoomA) / (T.zoomB - T.zoomA))), s = Math.exp(Math.log(g.S) * z);
     const tx = KNOB.x, ty = KNOB.y, cx = 800, cy = 450; // keep the knob gliding to the middle of the picture
     const px = tx + (cx - tx) * z, py = ty + (cy - ty) * z;
@@ -175,14 +200,30 @@
     if (t >= T.drop) drop();
   }
 
+  /* optional song set by the admin (MP3 link or upload): plays from the drop; the built-in groove then only does the build-up */
+  let music = { url: '', start: 0 }, aud = null, musicLive = false, musicFailed = false;
+  fetch('/api/site').then(r => r.json()).then(j => { const m = j && j.settings || {}; if (m.introMusic) music = { url: m.introMusic, start: Math.max(0, Number(m.introMusicStart) || 0) }; }).catch(() => { });
+  function musicPrep() {
+    if (!music.url || aud) return;
+    try {
+      aud = new Audio(); aud.preload = 'auto'; aud.loop = true; aud.volume = 0; aud.src = music.url; musicLive = true;
+      aud.addEventListener('error', musicFail); const pr = aud.play(); if (pr && pr.catch) pr.catch(musicFail);
+    } catch { musicFail(); }
+  }
+  function musicFail() { if (musicFailed) return; musicFailed = true; musicLive = false; try { aud && aud.pause(); } catch { } if (ctx && engine) { nextStep = 16 * A.DROP_BAR + 16; nextTime = ctx.currentTime + .1; pump(); } }
+  function musicGo() {
+    if (!musicLive || !aud) return;
+    try { aud.currentTime = music.start || 0; aud.muted = !soundOn; const t1 = performance.now(); (function up() { const k = Math.min(1, (performance.now() - t1) / 250); aud.volume = k; if (k < 1) requestAnimationFrame(up); })(); const pr = aud.play(); if (pr && pr.catch) pr.catch(musicFail); } catch { musicFail(); }
+  }
+
   /* audio scheduling */
   function pump() {
     if (!ctx) return; const lookahead = 1.4;
-    while (nextTime < ctx.currentTime + lookahead) { const o = {}; engine.step(nextStep, nextTime, o); if (o.riser) riserGain = o.riser; nextStep++; nextTime += A.STEP; }
+    while (nextTime < ctx.currentTime + lookahead && !(musicLive && nextStep > 16 * A.DROP_BAR)) { const o = {}; engine.step(nextStep, nextTime, o); if (o.riser) riserGain = o.riser; nextStep++; nextTime += A.STEP; }
   }
   function startAudio() {
     const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); if (ctx.state === 'suspended') ctx.resume();
-    engine = A.create(ctx); t0 = ctx.currentTime + .12; nextTime = t0; nextStep = 0;
+    engine = A.create(ctx); musicPrep(); t0 = ctx.currentTime + .12; nextTime = t0; nextStep = 0;
     const f = engine.filter.frequency; f.setValueAtTime(180, ctx.currentTime);
     const pts = 80, curve = new Float32Array(pts); for (let i = 0; i < pts; i++) curve[i] = 180 * Math.pow(100, inOut(i / (pts - 1)));
     f.setValueCurveAtTime(curve, t0 + T.turnA, T.turnB - T.turnA); f.setValueAtTime(22000, t0 + T.drop);
@@ -192,12 +233,13 @@
   function setSound(on) {
     soundOn = on; try { localStorage.setItem('djSound', on ? '1' : '0'); } catch { }
     sbtn.classList.toggle('off', !on); sbtn.setAttribute('aria-pressed', String(on)); sbtn.setAttribute('title', on ? 'Mute' : 'Play music');
+    if (aud) aud.muted = !on;
     if (engine) { engine.master.gain.cancelScheduledValues(ctx.currentTime); engine.master.gain.setTargetAtTime(on ? .8 : 0, ctx.currentTime, .08); }
   }
 
   /* start / drop / skip */
   function begin(sound) {
-    $('#igGate').classList.add('go'); $('#igSkip').hidden = false; measure();
+    $('#igGate').classList.add('go'); $('#igSkip').hidden = false; measure(); initGL();
     if (sound) { try { startAudio(); } catch { withSound = false; } } if (!withSound) p0 = performance.now();
     setTimeout(() => $('#igGate').remove(), 700);
     (function loop() { if (finished) return; frame(now()); raf = requestAnimationFrame(loop); })();
@@ -212,6 +254,7 @@
       if (riserGain) { try { riserGain.gain.cancelScheduledValues(ctx.currentTime); riserGain.gain.setTargetAtTime(0, ctx.currentTime, .03); } catch { } }
       nextStep = 16 * A.DROP_BAR; nextTime = ctx.currentTime + .08; pump();
     }
+    musicGo();
     setTimeout(fireDrop, skipped ? 60 : 140); setTimeout(() => { root.remove(); sbtn.hidden = false; }, 1100); sbtn.hidden = false;
     let saved = null; try { saved = localStorage.getItem('djSound'); } catch { } setSound(saved !== '0');
   }
@@ -224,12 +267,12 @@
   }
   sbtn.addEventListener('click', () => {
     if (!ctx) { // first press without an intro (or after entering without sound): start the groove
-      try { startAudio(); engine.filter.frequency.setValueAtTime(22000, ctx.currentTime); nextStep = 16 * A.DROP_BAR; nextTime = ctx.currentTime + .1; pump(); setSound(true); } catch { }
+      try { startAudio(); engine.filter.frequency.setValueAtTime(22000, ctx.currentTime); nextStep = 16 * A.DROP_BAR; nextTime = ctx.currentTime + .1; pump(); setSound(true); musicGo(); } catch { }
       return;
     }
     setSound(!soundOn);
   });
   if (!active) { measure(); }
   window.DJINTRO.skip = () => drop(true);
-  window.DJINTRO.preview = t => { measure(); const g = $('#igGate'); if (g) g.classList.add('go'); frame(t); }; // used for visual checks
+  window.DJINTRO.preview = t => { measure(); initGL(); const g = $('#igGate'); if (g) g.classList.add('go'); frame(t); }; // used for visual checks
 })();

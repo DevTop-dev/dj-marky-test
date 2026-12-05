@@ -169,6 +169,13 @@ async function suite(label, store) {
   r = await j('POST', '/api/admin/upload-finish', { u: asset2, chunks: 1, size: 4000, name: 'hero.webm', purpose: 'asset' }, H); const av = await r.json(); ok(r.status === 201 && av.url === '/api/blob/' + asset2, 'hero video asset');
   r = await j('PUT', '/api/admin/settings', { heroMedia: av.url, aboutTitle: 'Custom about title' }, H); r = await j('GET', '/api/site'); const s3 = (await r.json()).settings; ok(s3.heroMediaType === 'video' && s3.aboutTitle === 'Custom about title', 'hero type detected and about title editable', JSON.stringify([s3.heroMediaType, s3.aboutTitle]));
   r = await j('PUT', '/api/admin/settings', { heroMedia: asset.url }, H); r = await j('GET', '/api/site'); ok((await r.json()).settings.heroMediaType === 'image', 'hero image type detected');
+  r = await j('PUT', '/api/admin/settings', { introMusic: 'http://x.test/a.mp3' }, H); ok(r.status === 400, 'intro music needs https');
+  r = await j('PUT', '/api/admin/settings', { introMusic: 'https://cdn.example.com/drop.mp3', introMusicStart: '42.5' }, H); r = await j('GET', '/api/site'); const smu = (await r.json()).settings; ok(smu.introMusic === 'https://cdn.example.com/drop.mp3' && smu.introMusicStart === '42.5', 'intro music link and start saved and public');
+  r = await j('PUT', '/api/admin/settings', { introMusicStart: '-3' }, H); ok(r.status === 400, 'bad music start refused');
+  { const mu = crypto.randomBytes(1000); const mid = crypto.randomBytes(12).toString('hex'); r = await fetch(S + '/api/admin/upload-chunk?u=' + mid + '&n=0', { method: 'POST', headers: { ...H, 'Content-Type': 'application/octet-stream' }, body: mu }); ok(r.status === 200, 'mp3 piece stored');
+    r = await j('POST', '/api/admin/upload-finish', { u: mid, chunks: 1, size: mu.length, name: 'song.mp3', purpose: 'asset' }, H); const mj = await r.json(); ok(r.status === 201 && mj.kind === 'audio' && /^\/api\/blob\//.test(mj.url), 'mp3 upload accepted for music', JSON.stringify(mj));
+    r = await fetch(S + mj.url); ok(r.status === 200 && /audio\/mpeg/.test(r.headers.get('content-type') || ''), 'uploaded mp3 is served as audio');
+    r = await j('POST', '/api/admin/upload-finish', { u: crypto.randomBytes(12).toString('hex'), chunks: 1, size: 10, name: 'song.mp3' }, H); ok(r.status === 400, 'mp3 only allowed as music asset'); }
   r = await j('DELETE', '/api/admin/media/' + vj.id, null, H); r = await fetch(S + '/api/blob/' + uid); ok(r.status === 404 && !(await store.getBlob(uid + '_1')) && !(await store.getMeta('vid_' + uid)), 'deleting a video removes all pieces');
 
   r = await book({ event_type: 'Wedding', email: 'w@example.com' }); ok(r.status === 422, 'wedding is no longer a booking type');

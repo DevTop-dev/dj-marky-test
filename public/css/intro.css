@@ -38,3 +38,6 @@ html.intro-on,html.intro-on body{overflow:hidden}
 .sound-btn.off i{animation:none;transform:scaleY(.3);opacity:.55}
 .sound-btn.off::after{content:"";position:absolute;width:30px;height:1.6px;background:#f4f4f2;transform:rotate(-45deg);opacity:.8}
 @media (prefers-reduced-motion:reduce){.spin,.ig-brand i,.sound-btn i{animation:none}}
+
+#intro .ig-gl{position:absolute;inset:0;width:100%;height:100%;display:block;background:#050506}
+#intro.gl .ig-stage,#intro.gl .ig-hand{display:none!important}
