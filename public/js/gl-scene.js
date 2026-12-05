@@ -13,7 +13,7 @@ uniform vec3 uCam, uTarget;
 out vec4 outC;
 #define PI 3.14159265
 const float TOP = 0.1;                       // height of the controller's top surface
-const vec3 KN = vec3(0.075, 0.1, 0.06);      // the filter knob that gets turned
+const vec3 KN = vec3(0.0, 0.1, 0.075);       // the big master filter knob that gets turned
 
 float h11(float n){ return fract(sin(n * 127.1) * 43758.5453); }
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -36,10 +36,10 @@ float sdEll(vec3 p, vec3 r){ float k0 = length(p / r); float k1 = length(p / (r 
 const float M_TABLE = 1., M_BODY = 2., M_CAP = 3., M_RUBBER = 4., M_JOG = 5., M_RIM = 6., M_PAD = 7., M_PLATE = 8., M_SKIN = 9., M_SLEEVE = 10., M_NAIL = 11., M_FADER = 12., M_DISP = 13.;
 vec2 U(vec2 a, vec2 b){ return a.x < b.x ? a : b; }
 
-float knobAngle(vec2 cellId){ return (cellId.x == 2. && cellId.y == 4.) ? uKnob : (h21(cellId) - .5) * 4.2; }
+float knobAngle(vec2 cellId){ return (h21(cellId) - .5) * 4.2; }
 
 vec2 mapKnob(vec3 p){
-  vec2 cid = vec2(clamp(floor((p.x + .3) / .15), 0., 3.), clamp(floor((p.z + .435) / .11), 0., 4.));
+  vec2 cid = vec2(clamp(floor((p.x + .3) / .15), 0., 3.), clamp(floor((p.z + .435) / .11), 0., 3.));
   vec3 q = vec3(p.x - (-.225 + cid.x * .15), p.y - TOP, p.z - (-.38 + cid.y * .11));
   float bd0 = max(length(q.xz) - .072, q.y - .058); if (bd0 > .004) return vec2(bd0, 0.);
   float a = knobAngle(cid);
@@ -48,6 +48,15 @@ vec2 mapKnob(vec3 p){
   if (body < .004) { float an = atan(q.z, q.x) + a; body -= .00065 * smoothstep(-.35, .35, sin(an * 36.)) * step(q.y, .036); }
   float top = sdCyl(q - vec3(0., .0405, 0.), .0245, .0012, .0008);
   body = smin(body, top, .002);
+  return U(vec2(skirt, M_RUBBER), vec2(body, M_CAP));
+}
+vec2 mapBig(vec3 p){
+  vec3 q = p - KN; float bd0 = max(length(q.xz) - .1, q.y - .07); if (bd0 > .004) return vec2(bd0, 0.);
+  float skirt = sdCyl(q - vec3(0., .004, 0.), .09, .004, .002);
+  float body = sdCyl(q - vec3(0., .0295, 0.), .056, .0275, .006);
+  if (body < .006) { float an = atan(q.z, q.x) + uKnob; body -= .0011 * smoothstep(-.3, .3, sin(an * 48.)) * step(q.y, .047); }
+  float top = sdCyl(q - vec3(0., .0585, 0.), .0465, .0016, .001);
+  body = smin(body, top, .003);
   return U(vec2(skirt, M_RUBBER), vec2(body, M_CAP));
 }
 vec2 mapFader(vec3 p){
@@ -83,49 +92,42 @@ vec2 mapCtl(vec3 p){
     }
     if (abs(p.x) < .36) {
       r = U(r, vec2(sdRBox(p - vec3(0., TOP, 0.), vec3(.345, .0016, .525), .0012), M_PLATE));
-      r = U(r, mapKnob(p)); r = U(r, mapFader(p)); r = U(r, mapCross(p));
+      r = U(r, mapKnob(p)); r = U(r, mapBig(p)); r = U(r, mapFader(p)); r = U(r, mapCross(p));
     }
     if (abs(p.x) > .4) r = U(r, mapPads(p));
   }
   return r;
 }
 
+vec3 hq(vec3 p){ vec3 q = p - vec3(KN.x, TOP, KN.z); q -= vec3(.30, .16, .62) * (1. - uHandE); q.xz = rot(uHandRot) * q.xz; return q; }
+float chain3(vec3 q, vec3 a, vec3 b, vec3 c, vec3 d, float r0, float r1, float r2, float r3){
+  float f = sdRoundCone(q, a, b, r0, r1); f = min(f, sdRoundCone(q, b, c, r1, r2)); return min(f, sdRoundCone(q, c, d, r2, r3));
+}
+float nailD(vec3 q, vec3 c, vec3 n){ vec3 t1 = normalize(cross(vec3(0., 1., 0.), n)); vec3 t2 = cross(n, t1); vec3 d = q - c; return sdEll(vec3(dot(d, t1), dot(d, t2), dot(d, n)), vec3(.0078, .0098, .0028)); }
 vec2 mapHand(vec3 p){
-  vec3 q = p - vec3(KN.x, TOP, KN.z);
-  q -= vec3(.34, .15, .62) * (1. - uHandE);
-  q.xz = rot(uHandRot) * q.xz;
-  vec3 bc = vec3(.07, .07, .36);
-  float bd = length(q - bc) - .66; if (bd > .06) return vec2(bd, M_SKIN);
-  float o = (1. - uPinch) * .03;
-  vec3 ix = vec3(o, o * .4, 0.), tx = vec3(-o, o * .4, 0.);
-  // palm and wrist
-  float skin = sdEll(q - vec3(.06, .072, .252), vec3(.086, .036, .078));
-  skin = smin(skin, sdRoundCone(q, vec3(.052, .078, .21), vec3(.148, .07, .178), .031, .027), .02);
-  skin = smin(skin, sdEll(q - vec3(-.012, .056, .268), vec3(.042, .03, .056)), .03);
-  skin = smin(skin, sdRoundCone(q, vec3(.056, .074, .30), vec3(.05, .07, .5), .039, .033), .03);
-  // index finger (pinching)
-  vec3 i0 = vec3(.052, .080, .205), i1 = vec3(.055, .091, .128) + ix * .3, i2 = vec3(.051, .066, .080) + ix * .7, i3 = vec3(.0475, .022, .006) + ix;
-  float f = sdRoundCone(q, i0, i1, .0178, .0165); f = min(f, sdRoundCone(q, i1, i2, .0165, .0152)); f = min(f, sdRoundCone(q, i2, i3, .0152, .0136));
-  // thumb (pinching)
-  vec3 t0 = vec3(-.018, .060, .262), t1 = vec3(-.056, .060, .196) + tx * .3, t2 = vec3(-.064, .052, .118) + tx * .7, t3 = vec3(-.0488, .022, .008) + tx;
-  float th = sdRoundCone(q, t0, t1, .024, .0215); th = min(th, sdRoundCone(q, t1, t2, .0215, .0195)); th = min(th, sdRoundCone(q, t2, t3, .0195, .0178));
-  // curled middle, ring and little finger
-  vec3 m0 = vec3(.088, .082, .198), m1 = vec3(.092, .094, .146), m2 = vec3(.09, .06, .128), m3 = vec3(.085, .036, .17);
-  float m = sdRoundCone(q, m0, m1, .0172, .016); m = min(m, sdRoundCone(q, m1, m2, .016, .0148)); m = min(m, sdRoundCone(q, m2, m3, .0148, .0132));
-  vec3 r0 = vec3(.118, .08, .19), r1 = vec3(.123, .09, .142), r2 = vec3(.122, .058, .128), r3 = vec3(.117, .036, .164);
-  float rg = sdRoundCone(q, r0, r1, .0162, .015); rg = min(rg, sdRoundCone(q, r1, r2, .015, .0138)); rg = min(rg, sdRoundCone(q, r2, r3, .0138, .0124));
-  vec3 l0 = vec3(.146, .076, .172), l1 = vec3(.15, .084, .134), l2 = vec3(.15, .056, .122), l3 = vec3(.146, .04, .15);
-  float l = sdRoundCone(q, l0, l1, .0145, .0135); l = min(l, sdRoundCone(q, l1, l2, .0135, .0124)); l = min(l, sdRoundCone(q, l2, l3, .0124, .0112));
-  float fingers = min(min(f, th), min(min(m, rg), l));
-  skin = smin(skin, fingers, .014);
-  // knuckle wrinkles
-  skin += .0006 * sin(q.z * 900.) * smoothstep(.02, 0., abs(q.y - .09)) * step(.1, q.z) * step(q.z, .16);
-  // nails on the pinching fingertips
-  vec3 nc1 = mix(i2, i3, .62) + vec3(0., .011, -.002); vec3 nc2 = mix(t2, t3, .6) + vec3(0., .013, -.002);
-  float nail = min(sdEll(q - nc1, vec3(.0088, .0032, .0105)), sdEll(q - nc2, vec3(.0105, .0034, .0125)));
-  // sleeve
-  float sleeve = sdRoundCone(q, vec3(.05, .072, .47), vec3(.04, .05, 1.1), .056, .074);
-  vec2 r = vec2(skin, M_SKIN); r = U(r, vec2(nail, M_NAIL)); r = U(r, vec2(sleeve, M_SLEEVE));
+  vec3 q = hq(p);
+  // forearm, wrist and sleeve are always cheap to evaluate
+  float arm = sdRoundCone(q, vec3(0., .082, .24), vec3(0., .076, .46), .036, .042);
+  float sleeve = sdRoundCone(q, vec3(0., .074, .5), vec3(0., .05, 1.25), .06, .08);
+  float bd = length(q - vec3(.04, .075, .15)) - .27;
+  if (bd > .05) { vec2 r = vec2(arm, M_SKIN); return U(r, vec2(sleeve, M_SLEEVE)); }
+  float skin = sdEll(q - vec3(.044, .082, .17), vec3(.082, .028, .074));                 // palm
+  skin = smin(skin, sdEll(q - vec3(-.034, .07, .2), vec3(.03, .026, .05)), .03);          // thumb muscle
+  skin = smin(skin, arm, .04);
+  float th = chain3(q, vec3(-.04, .072, .205), vec3(-.075, .07, .145), vec3(-.087, .056, .088), vec3(-.063, .04, .028), .023, .021, .019, .0175);
+  float ix = chain3(q, vec3(.04, .084, .115), vec3(.047, .093, .062), vec3(.052, .074, .018), vec3(.052, .044, -.028), .0185, .0172, .016, .0148);
+  float md = chain3(q, vec3(.07, .085, .12), vec3(.084, .092, .082), vec3(.09, .07, .05), vec3(.07, .042, .014), .0185, .0172, .016, .0148);
+  float rg = chain3(q, vec3(.098, .082, .125), vec3(.108, .088, .097), vec3(.108, .064, .078), vec3(.1, .044, .098), .0172, .016, .0148, .0136);
+  float lt = chain3(q, vec3(.124, .078, .13), vec3(.132, .082, .106), vec3(.132, .062, .092), vec3(.125, .046, .106), .0158, .0146, .0136, .0125);
+  float fingers = min(min(th, ix), min(md, min(rg, lt)));
+  skin = smin(skin, fingers, .012);
+  // knuckles and joint creases
+  skin -= .0009 * smoothstep(.014, 0., abs(q.z - .062)) * step(q.x, .06) * step(.03, q.x) + .0007 * smoothstep(.01, 0., abs(q.z - .018)) * step(.04, q.x) * step(q.x, .095);
+  vec2 r = vec2(skin, M_SKIN); r = U(r, vec2(sleeve, M_SLEEVE));
+  float nl = nailD(q, vec3(.052, .0555, -.029) + vec3(.0165, 0., 0.) * 0., vec3(.9, .3, -.3));
+  nl = min(nl, nailD(q, vec3(.0745, .0545, .0125), normalize(vec3(.9, .35, .2))));
+  nl = min(nl, nailD(q, vec3(-.0735, .052, .028), normalize(vec3(-.9, .35, .15))));
+  r = U(r, vec2(nl, M_NAIL));
   return r;
 }
 float handOn(){ return uHandE > .001 ? 1. : 0.; }
@@ -140,12 +142,12 @@ vec3 calcN(vec3 p){
 }
 float softShadow(vec3 ro, vec3 rd){
   float res = 1., t = .004;
-  for (int i = 0; i < 28; i++) { float h = map(ro + rd * t).x; res = min(res, 9. * h / t); t += clamp(h, .004, .06); if (res < .002 || t > 1.4) break; }
+  for (int i = 0; i < 16; i++) { float h = map(ro + rd * t).x; res = min(res, 9. * h / t); t += clamp(h, .006, .09); if (res < .002 || t > 1.2) break; }
   res = clamp(res, 0., 1.); return res * res * (3. - 2. * res);
 }
 float calcAO(vec3 p, vec3 n){
   float occ = 0., sca = 1.;
-  for (int i = 0; i < 5; i++) { float h = .004 + .02 * float(i); float d = map(p + n * h).x; occ += (h - d) * sca; sca *= .8; }
+  for (int i = 0; i < 3; i++) { float h = .006 + .03 * float(i); float d = map(p + n * h).x; occ += (h - d) * sca; sca *= .8; }
   return clamp(1. - 6. * occ, 0., 1.);
 }
 vec3 env(vec3 d){
@@ -162,7 +164,7 @@ float ggx(float nh, float r){ float a = r * r, a2 = a * a; float d = nh * nh * (
 vec4 paint(vec3 p, out vec3 ink){
   vec3 em = vec3(0.); float k = 0.; ink = vec3(.55, .56, .6);
   // scale rings around knobs
-  vec2 cid = vec2(clamp(floor((p.x + .3) / .15), 0., 3.), clamp(floor((p.z + .435) / .11), 0., 4.));
+  vec2 cid = vec2(clamp(floor((p.x + .3) / .15), 0., 3.), clamp(floor((p.z + .435) / .11), 0., 3.));
   vec2 kq = vec2(p.x - (-.225 + cid.x * .15), p.z - (-.38 + cid.y * .11));
   float kr = length(kq); float ka = atan(kq.x, -kq.y);
   if (kr > .046 && kr < .062 && abs(p.x) < .34) {
@@ -171,6 +173,9 @@ vec4 paint(vec3 p, out vec3 ink){
     float major = step(.0005, 1.) * smoothstep(.00115, .0006, abs(fract(deg / 135. + .5) - .5) * kr * 2.4);
     k = max(k, inArc * max(tick * step(kr, .056), major * step(kr, .062)));
   }
+  { vec2 bq = p.xz - KN.xz; float br = length(bq); float ba = atan(bq.x, -bq.y) * 180. / PI;
+    if (br > .09 && br < .118) { float u = abs(fract(ba / 27. + .5) - .5) * br * 27. * PI / 180.; float mj = abs(fract(ba / 135. + .5) - .5) * br * 135. * PI / 180.;
+      float tk = smoothstep(.0016, .0008, u) * step(br, .102); float ml = smoothstep(.0022, .0012, mj) * step(br, .116); k = max(k, step(abs(ba), 139.) * max(tk, ml)); } }
   // channel separators and fader slots
   float ci2 = clamp(floor((p.x + .3) / .15), 0., 3.); float fx = p.x - (-.225 + ci2 * .15);
   if (abs(fx) < .0035 && p.z > .19 && p.z < .43 && abs(p.x) < .34) { k = -1.; }
@@ -215,13 +220,11 @@ vec3 shade(vec3 ro, vec3 rd, float t, float mat, inout vec3 glow){
     }
   }
   else if (mat == M_CAP) { alb = vec3(.78, .79, .82); metal = 1.; rough = .3;
-    vec2 cid = vec2(clamp(floor((p.x + .3) / .15), 0., 3.), clamp(floor((p.z + .435) / .11), 0., 4.)); vec2 kq = p.xz - vec2(-.225 + cid.x * .15, -.38 + cid.y * .11);
-    float a = knobAngle(cid);
-    if (n.y > .7) { float r = length(kq); n = normalize(n + vec3(normalize(kq + 1e-5).x, 0., normalize(kq + 1e-5).y) * .022 * sin(r * 5200.));
-      vec2 d = rot(a) * vec2(kq.x, kq.y); float line = smoothstep(.0021, .0014, abs(d.x)) * step(d.y, -.006) * step(-.0245, d.y);
-      alb = mix(alb, vec3(.97), line); metal = mix(metal, 0., line); rough = mix(rough, .4, line);
-      rough = .26;
-    } else { rough = .38; } }
+    vec2 kq = p.xz - KN.xz;
+    if (n.y > .7) { float r = length(kq); n = normalize(n + vec3(normalize(kq + 1e-5).x, 0., normalize(kq + 1e-5).y) * .022 * sin(r * 3000.));
+      vec2 d = rot(uKnob) * kq; float line = smoothstep(.0042, .003, abs(d.x)) * step(d.y, -.012) * step(-.046, d.y);
+      alb = mix(alb, vec3(.97), line); metal = mix(metal, 0., line); rough = mix(.26, .4, line);
+    } else { rough = .36; } }
   else if (mat == M_RUBBER) { alb = vec3(.012); rough = .65; }
   else if (mat == M_JOG) { alb = vec3(.02, .021, .024); rough = .62; vec2 q = p.xz - vec2(sign(p.x) * .66, 0.); float r = length(q); n = normalize(n + vec3(normalize(q + 1e-5).x, 0., normalize(q + 1e-5).y) * .08 * sin(r * 900.));
     vec2 d = rot(uSpin * (p.x > 0. ? 1. : -1.)) * q; float mk = smoothstep(.003, .0018, abs(d.x)) * step(d.y, -.18) * step(-.27, d.y); alb = mix(alb, vec3(.9), mk); }
@@ -233,14 +236,14 @@ vec3 shade(vec3 ro, vec3 rd, float t, float mat, inout vec3 glow){
   else if (mat == M_PAD) { vec2 pid = vec2(floor((p.x - sign(p.x) * .66 + .17) / .085), floor((p.z - .39 + .0425) / .085)); float lit = step(.55, h21(pid + sign(p.x) * 7.)); float pulse = .6 + .4 * sin(uT * 4. + pid.x * 1.3 + pid.y);
     alb = vec3(.02); rough = .35; spec = .06; if (n.y > .8) emis += vec3(.8, .9, 1.) * (lit * pulse * 1.0 + .03); }
   else if (mat == M_FADER) { alb = vec3(.03); rough = .35; metal = .3; if (n.y > .8) { float st = smoothstep(.0012, .0006, abs(p.z - (.2 + .22 * (.25 + .5 * h11(clamp(floor((p.x + .3) / .15), 0., 3.) + 3.)))) ); alb = mix(alb, vec3(.9), step(abs(fract((p.x + .3) / .15 + .5) - .5), .08) * st * 0. + st * step(abs(p.x - (-.225 + clamp(floor((p.x + .3) / .15), 0., 3.) * .15)), .011)); } }
-  else if (mat == M_SKIN) { vec3 sk = vec3(.62, .40, .31); float v = h21(floor(p.xz * 1400.)) * .035; alb = sk * (.92 + v); rough = .52; spec = .035; sss = 1.; wrap = .55; }
+  else if (mat == M_SKIN) { vec3 sk = vec3(.46, .29, .22); float v = h21(floor(p.xz * 1400.)) * .035; alb = sk * (.92 + v) * mix(vec3(1.), vec3(1.07, .86, .84), smoothstep(.075, .04, p.y - TOP + .1 * 0.)) ; rough = .5; spec = .035; sss = 1.; wrap = .55; }
   else if (mat == M_NAIL) { alb = vec3(.78, .55, .5); rough = .2; spec = .05; wrap = .3; }
   else if (mat == M_SLEEVE) { alb = vec3(.012, .012, .014); rough = .95; spec = .02; n = normalize(n + .05 * vec3(h21(floor(p.xz * 700.)) - .5, 0., h21(floor(p.zx * 700.)) - .5)); }
 
   vec3 v = -rd; vec3 col = vec3(0.);
   vec3 L1 = normalize(vec3(-.45, .85, .5)), L2 = normalize(vec3(.1, .5, -.85)), L3 = normalize(vec3(.8, .3, .25));
   float sh = softShadow(p + n * .002, L1); float ao = calcAO(p, n);
-  float shR = (uHandE > .001) ? softShadow(p + n * .002, L2) : 1.;
+  float shR = 1.;
   vec3 c1 = vec3(4.2, 4.0, 3.7) * .8, c2 = vec3(2.4, 2.4, 2.6) * .7, c3 = vec3(1.6, 1.8, 2.3) * .35;
   vec3 F0 = mix(vec3(spec), alb, metal); vec3 dcol = alb * (1. - metal);
   float nv = max(dot(n, v), 0.);
@@ -251,7 +254,7 @@ vec3 shade(vec3 ro, vec3 rd, float t, float mat, inout vec3 glow){
     col += (dcol / PI * nl + F * ggx(nh, max(rough, .06)) * max(dot(n, l), 0.) * .25) * Cs[i];
   }
   vec3 refl = reflect(rd, n); vec3 Fr = F0 + (max(vec3(1. - rough), F0) - F0) * pow(1. - nv, 5.);
-  float spOcc = softShadow(p + n * .003, refl) * .6 + .4;
+  float spOcc = 1.;
   col += Fr * env(refl) * ao * mix(1., spOcc, .6) * (rough < .5 ? 1. : .5);
   col += dcol * mix(vec3(.012, .012, .016), vec3(.04, .042, .05), n.y * .5 + .5) * ao * 2.4;
   if (sss > 0.) { float bl = pow(max(dot(n, -L1) * .5 + .5, 0.), 2.); col += vec3(.5, .13, .06) * alb * bl * .08 * (1. - sh * .5); col += vec3(.45, .12, .07) * alb * (1. - nv) * .035; }
@@ -266,10 +269,10 @@ void main(){
   vec3 rd = normalize(uv.x * rt + uv.y * up + fl * fw * .5 * 2.);
   float t = .02, mat = 0.; vec3 ro = uCam; bool hit = false; float tmax = 6.;
   float glowAcc = 0.;
-  for (int i = 0; i < 110; i++) {
+  for (int i = 0; i < 72; i++) {
     vec3 p = ro + rd * t; vec2 d = map(p);
     if (d.x < .0004 * t) { mat = d.y; hit = true; break; }
-    t += d.x * .9; if (t > tmax) break;
+    t += d.x * .95; if (t > tmax) break;
   }
   vec3 col;
   if (hit) { vec3 g = vec3(0.); col = shade(ro, rd, t, mat, g); }
@@ -301,7 +304,7 @@ void main(){
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'aPos'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const U = {}; ['uRes', 'uT', 'uFov', 'uKnob', 'uHandE', 'uHandRot', 'uPinch', 'uLevel', 'uSpin', 'uFade', 'uFlash', 'uCam', 'uTarget'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
-    let scale = 0.62, last = performance.now(), avg = 16, frames = 0;
+    let scale = 0.5, last = performance.now(), avg = 16, frames = 0;
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2); const w = Math.max(2, Math.round(canvas.clientWidth * dpr * scale)), h = Math.max(2, Math.round(canvas.clientHeight * dpr * scale));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -316,9 +319,9 @@ void main(){
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // adapt the resolution to the device so slower phones and laptops stay smooth
       const now = performance.now(); const dt = now - last; last = now; if (dt < 500) avg = avg * .9 + dt * .1; frames++;
-      if (frames % 20 === 0 && !s.noAdapt) { if (avg > 42 && scale > .34) scale = Math.max(.34, scale - .08); else if (avg < 20 && scale < .8) scale = Math.min(.8, scale + .04); }
+      if (frames % 6 === 0 && !s.noAdapt) { if (avg > 30 && scale > .28) scale = Math.max(.28, scale - .07); else if (avg < 15 && scale < .7) scale = Math.min(.8, scale + .04); }
     }
     return { render, setScale(v) { scale = v; } };
   }
-  window.GLScene = { create, KN: [0.075, 0.1, 0.06] };
+  window.GLScene = { create, KN: [0, 0.1, 0.075] };
 })();

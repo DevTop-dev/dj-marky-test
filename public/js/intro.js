@@ -162,8 +162,8 @@
   const lerp = (a, b, k) => a + (b - a) * k;
   function frameGL(t) {
     const z = inOut(clamp((t - T.zoomA) / (T.zoomB - T.zoomA))), K = window.GLScene.KN;
-    const tg0 = [0, .08, .02], tg1 = [K[0] + .02, K[1] + .015, K[2] + .09];
-    const d0 = [0, .54, 1.2], d1 = [-.34, .4, .36];
+    const tg0 = [0, .08, .02], tg1 = [K[0] + .01, K[1] + .02, K[2] + .1];
+    const d0 = [0, .54, 1.2], d1 = [-.56, .42, .2];
     const tg = tg0.map((v, i) => lerp(v, tg1[i], z));
     const n0 = Math.hypot(...d0), n1 = Math.hypot(...d1), dist = n0 * Math.pow(n1 / n0, z);
     let dv = d0.map((v, i) => lerp(v / n0, d1[i] / n1, z)); const dl = Math.hypot(...dv); dv = dv.map(v => v / dl);
@@ -173,7 +173,7 @@
     const lvl = clamp(.35 + .65 * tp + (t > T.drop ? .2 : 0));
     const amp = clamp((t - T.turnA) / (T.drop - T.turnA)) * .004, sh = t < T.drop ? amp : 0;
     GL.render({ t, fov: lerp(38, 34, z), cam: [cam[0] + (Math.random() - .5) * sh, cam[1] + (Math.random() - .5) * sh, cam[2]], target: tg,
-      knob: (-135 + 270 * turn) * Math.PI / 180, handE: t < T.handA - .05 ? 0 : outBack(h), handRot: .95 * turn, pinch: clamp(h * 1.4), level: lvl,
+      knob: (-135 + 270 * turn) * Math.PI / 180, handE: t < T.handA - .05 ? 0 : outBack(h), handRot: -.4 + .95 * turn, pinch: clamp(h * 1.4), level: lvl,
       spin: t * 1.6, fade: clamp(t / T.fade), flash: 0 });
     if (t >= T.drop) drop();
   }
